@@ -170,8 +170,14 @@ defmodule Mail.Renderers.RFC2822 do
     )
   end
 
-  defp render_header_value(key, value, prefix_len),
-    do: render_header_value(key, List.wrap(value), prefix_len)
+  defp render_header_value(key, value, prefix_len) when is_binary(value),
+    do: render_header_value(key, [value], prefix_len)
+
+  # A list is wrapped only when it is not already a list. `List.wrap/1`
+  # returns a list unchanged, and a non-binary head would recurse forever.
+  defp render_header_value(_key, value, _prefix_len) do
+    raise ArgumentError, "invalid header value #{inspect(value)}"
+  end
 
   def validate_address(nil), do: raise(ArgumentError, message: "Email address cannot be nil")
 

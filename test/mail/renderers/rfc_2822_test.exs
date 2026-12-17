@@ -153,6 +153,20 @@ defmodule Mail.Renderers.RFC2822Test do
     assert header == "Subject: Hello World!"
   end
 
+  test "rejects a non-string header value instead of looping" do
+    assert_raise ArgumentError, ~r/invalid header value/, fn ->
+      Mail.Renderers.RFC2822.render_header("x-count", 5)
+    end
+
+    assert_raise ArgumentError, ~r/invalid header value/, fn ->
+      Mail.Renderers.RFC2822.render_header("x-flag", :yes)
+    end
+
+    assert_raise ArgumentError, ~r/invalid header value/, fn ->
+      Mail.Renderers.RFC2822.render_header("x-count", [5])
+    end
+  end
+
   ["Message-Id", "In-Reply-To", "References", "Resent-Message-Id", "Content-Id"]
   |> Enum.each(fn header ->
     test "does not encode #{header} header (msg-id)" do
