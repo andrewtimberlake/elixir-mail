@@ -63,6 +63,29 @@ defmodule Mail.Renderers.RFC2822.HeaderEncodingTest do
       value = String.duplicate("a", 100)
       assert value == HeaderEncoding.fold(value, 9)
     end
+
+    test "trailing whitespace that does not fit is not emitted as its own line" do
+      value = "a" <> String.duplicate(" ", 90)
+      folded = HeaderEncoding.fold(value, 9)
+
+      assert folded == "a"
+      refute folded =~ "\r\n"
+    end
+
+    test "a long whitespace run between words does not become a blank line" do
+      value = "a" <> String.duplicate(" ", 90) <> "b"
+      folded = HeaderEncoding.fold(value, 9)
+
+      refute folded =~ ~r/\r\n[ \t]*\r\n/
+      refute folded =~ ~r/\r\n[ \t]+\z/
+
+      header = "Subject: " <> folded <> "\r\n\r\n"
+
+      assert %Mail.Message{headers: %{"subject" => subject}} =
+               Mail.Parsers.RFC2822.parse(header)
+
+      assert subject =~ ~r/\Aa +b\z/
+    end
   end
 
   describe "RFC 2047 Q encoding and word boundaries" do

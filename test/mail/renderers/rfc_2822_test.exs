@@ -153,6 +153,23 @@ defmodule Mail.Renderers.RFC2822Test do
     assert header == "Subject: Hello World!"
   end
 
+  test "trailing subject whitespace does not end the header block" do
+    rendered =
+      Mail.build()
+      |> Mail.put_subject("a" <> String.duplicate(" ", 90))
+      |> Mail.put_text("body")
+      |> Mail.Renderers.RFC2822.render()
+
+    [header_block, "body"] = String.split(rendered, "\r\n\r\n", parts: 2)
+    refute header_block =~ ~r/\r\n[ \t]*\r\n/
+    refute header_block =~ ~r/\r\n[ \t]+\z/
+
+    assert %Mail.Message{headers: headers, body: "body"} =
+             Mail.Parsers.RFC2822.parse(rendered)
+
+    assert headers["subject"] == "a"
+  end
+
   test "rejects a non-string header value instead of looping" do
     assert_raise ArgumentError, ~r/invalid header value/, fn ->
       Mail.Renderers.RFC2822.render_header("x-count", 5)

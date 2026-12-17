@@ -159,12 +159,17 @@ defmodule Mail.Renderers.RFC2822.HeaderEncoding do
   the next atom would overflow the line and no foldable whitespace is
   available on the current line, the line is allowed to overflow rather than
   splitting an indivisible token.
+
+  A continuation line is never only whitespace. Trailing whitespace that does
+  not fit on the current line is dropped, because a line of only spaces can be
+  stripped to a blank line and end the header block.
   """
   @spec fold(binary(), non_neg_integer()) :: binary()
   def fold(value, prefix_len) when is_binary(value) do
     value
     |> tokenize()
     |> place_tokens(prefix_len, @max_line_length)
+    |> drop_trailing_wsp_continuation()
     |> emit()
   end
 
@@ -196,7 +201,9 @@ defmodule Mail.Renderers.RFC2822.HeaderEncoding do
   defp place_token({:wsp, ws} = token, %{current: current, current_count: count} = st, max) do
     proposed = count + byte_size(ws)
 
-    if proposed > max and current != [] do
+    # A line that is only whitespace must not be completed. The next token
+    # stays with it, or a trailing run is dropped after placement.
+    if proposed > max and current != [] and not wsp_only?(current) do
       %{
         st
         | current: [token],
@@ -210,7 +217,7 @@ defmodule Mail.Renderers.RFC2822.HeaderEncoding do
       %{
         st
         | current: new_current,
-          current_count: proposed,
+          current_count: count + byte_size(ws),
           last_wsp_pos: length(new_current)
       }
     end
@@ -223,7 +230,7 @@ defmodule Mail.Renderers.RFC2822.HeaderEncoding do
       proposed <= max ->
         %{st | current: current ++ [token], current_count: proposed}
 
-      st.last_wsp_pos != nil ->
+      fold_point?(st) ->
         pos = st.last_wsp_pos - 1
         before_fold = Enum.take(current, pos)
         after_fold = Enum.drop(current, pos)
@@ -241,6 +248,24 @@ defmodule Mail.Renderers.RFC2822.HeaderEncoding do
       true ->
         %{st | current: current ++ [token], current_count: proposed}
     end
+  end
+
+  # Folding at the first token would complete an empty line, and folding a
+  # line that is only whitespace would emit a blank continuation.
+  defp fold_point?(%{last_wsp_pos: nil}), do: false
+
+  defp fold_point?(%{current: current, last_wsp_pos: pos}) do
+    before_fold = Enum.take(current, pos - 1)
+    before_fold != [] and not wsp_only?(before_fold)
+  end
+
+  defp wsp_only?([]), do: false
+  defp wsp_only?(tokens), do: Enum.all?(tokens, &match?({:wsp, _}, &1))
+
+  defp drop_trailing_wsp_continuation([_only] = lines), do: lines
+
+  defp drop_trailing_wsp_continuation(lines) do
+    if wsp_only?(List.last(lines)), do: Enum.drop(lines, -1), else: lines
   end
 
   defp total_bytes(tokens) do
