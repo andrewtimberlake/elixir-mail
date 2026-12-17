@@ -1254,6 +1254,44 @@ defmodule Mail.Renderers.RFC2822Test do
       refute String.contains?(header, ["\r", "\n"])
     end
 
+    test "a quote in a display name does not add a recipient" do
+      header =
+        Mail.Renderers.RFC2822.render_header("to", {~s(x" <evil@e.com>, "y), "c@d.com"})
+
+      assert header == ~s(To: "x\\" <evil@e.com>, \\"y" <c@d.com>)
+      refute header =~ ~r/To: "x" </
+    end
+
+    test "a quote in a parameter value does not add a parameter" do
+      header =
+        Mail.Renderers.RFC2822.render_header("content-disposition", [
+          "attachment",
+          {"filename", ~s(a"; x="y.txt)}
+        ])
+
+      assert header == ~s(Content-Disposition: attachment; filename="a\\"; x=\\"y.txt")
+    end
+
+    test "an address must match the validation regex in full" do
+      assert_raise ArgumentError, fn ->
+        Mail.Renderers.RFC2822.validate_address("a@b.com>, c@d.com")
+      end
+
+      assert_raise ArgumentError, fn ->
+        Mail.Renderers.RFC2822.render_header("to", "a@b.com>, c@d.com")
+      end
+    end
+
+    test "rejects a Message-Id value containing another control character" do
+      assert_raise ArgumentError, fn ->
+        Mail.Renderers.RFC2822.render_header("Message-Id", "<a@b.com>\x00")
+      end
+
+      assert_raise ArgumentError, fn ->
+        Mail.Renderers.RFC2822.render_header("Message-Id", "<a@b.com>\x1b")
+      end
+    end
+
     test "attachment filename containing CRLF is encoded and does not inject a header" do
       header =
         Mail.Renderers.RFC2822.render_header("content-disposition", [

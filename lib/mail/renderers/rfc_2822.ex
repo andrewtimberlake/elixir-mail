@@ -105,10 +105,10 @@ defmodule Mail.Renderers.RFC2822 do
     prefix_len = byte_size(prefix)
     rendered_value = render_header_value(key, value, prefix_len)
 
-    # Folding is the only step allowed to insert CR or LF. A line break
-    # already present here was copied from caller input.
-    if String.contains?(rendered_value, ["\r", "\n"]) do
-      raise ArgumentError, "header #{key} value contains a CR or LF character"
+    # Folding is the only step allowed to insert CR or LF. Any other control
+    # octet still in the value was copied from caller input. Tab is allowed.
+    if control_character_except_tab?(rendered_value) do
+      raise ArgumentError, "header #{key} value contains a control character"
     end
 
     prefix <> HeaderEncoding.fold(rendered_value, prefix_len)
@@ -189,7 +189,7 @@ defmodule Mail.Renderers.RFC2822 do
           The email address #{inspect(address)} is invalid.
           """
 
-      Regex.match?(@email_validation_regex, address) ->
+      address_matches?(address) ->
         address
 
       true ->
@@ -200,9 +200,31 @@ defmodule Mail.Renderers.RFC2822 do
     end
   end
 
+  # The configured regex may be unanchored. A match in the middle of the
+  # string is not an address, and the unmatched text would be written out.
+  defp address_matches?(address) when is_binary(address) do
+    case Regex.run(@email_validation_regex, address, return: :index) do
+      [{0, length} | _] -> length == byte_size(address)
+      _ -> false
+    end
+  end
+
+  defp address_matches?(_address), do: false
+
   defp control_character?(<<>>), do: false
   defp control_character?(<<byte, _::binary>>) when byte < 0x20 or byte == 0x7F, do: true
   defp control_character?(<<_, rest::binary>>), do: control_character?(rest)
+
+  defp control_character_except_tab?(<<>>), do: false
+
+  defp control_character_except_tab?(<<?\t, rest::binary>>),
+    do: control_character_except_tab?(rest)
+
+  defp control_character_except_tab?(<<byte, _::binary>>) when byte < 0x20 or byte == 0x7F,
+    do: true
+
+  defp control_character_except_tab?(<<_, rest::binary>>),
+    do: control_character_except_tab?(rest)
 
   defp render_address({name, email}) do
     name = render_display_name(name)
@@ -220,8 +242,18 @@ defmodule Mail.Renderers.RFC2822 do
     if HeaderEncoding.needs_encoding?(name) do
       HeaderEncoding.encode(name)
     else
-      ~s("#{name}")
+      quote_string(name)
     end
+  end
+
+  # RFC 5322 quoted-string: `\` and `"` are written as quoted-pairs.
+  defp quote_string(value) do
+    escaped =
+      value
+      |> String.replace("\\", "\\\\")
+      |> String.replace("\"", "\\\"")
+
+    ~s("#{escaped}")
   end
 
   defp render_subtypes([]), do: []
@@ -230,7 +262,7 @@ defmodule Mail.Renderers.RFC2822 do
     do: render_subtypes([{Atom.to_string(key), value} | subtypes])
 
   defp render_subtypes([{"boundary", value} | subtypes]) do
-    [~s(boundary="#{value}") | render_subtypes(subtypes)]
+    ["boundary=" <> quote_string(value) | render_subtypes(subtypes)]
   end
 
   defp render_subtypes([{key, value} | subtypes]) do
@@ -241,8 +273,8 @@ defmodule Mail.Renderers.RFC2822 do
         HeaderEncoding.needs_encoding?(value) ->
           HeaderEncoding.encode(value)
 
-        value =~ ~r/[\s()<>@,;:\\<\/\[\]?=]/ ->
-          ~s("#{value}")
+        value =~ ~r/[\s()<>@,;:\\"<\/\[\]?=]/ ->
+          quote_string(value)
 
         true ->
           value
