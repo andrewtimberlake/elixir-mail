@@ -1053,4 +1053,187 @@ defmodule Mail.Renderers.RFC2822Test do
       assert %{"x-custom-header" => "custom value"} = message.headers
     end
   end
+
+  describe "header injection" do
+    test "rejects a header name containing CRLF" do
+      assert_raise ArgumentError, fn ->
+        Mail.build_multipart()
+        |> Mail.put_text("hi")
+        |> Mail.Message.put_header("X-A: b\r\nX-Inj", "c")
+        |> Mail.Renderers.RFC2822.render()
+      end
+    end
+
+    test "rejects a header name containing a colon" do
+      assert_raise ArgumentError, fn ->
+        Mail.Renderers.RFC2822.render_header("X-A: injected", "c")
+      end
+    end
+
+    test "rejects a header name containing a bare CR" do
+      assert_raise ArgumentError, fn ->
+        Mail.Renderers.RFC2822.render_header("X-A\rX-Inj", "c")
+      end
+    end
+
+    test "rejects a header name containing a bare LF" do
+      assert_raise ArgumentError, fn ->
+        Mail.Renderers.RFC2822.render_header("X-A\nX-Inj", "c")
+      end
+    end
+
+    test "rejects a To address containing CRLF" do
+      assert_raise ArgumentError, fn ->
+        Mail.build_multipart()
+        |> Mail.put_text("hi")
+        |> Mail.put_to("a@b.com\r\nX-Inj: yes")
+        |> Mail.Renderers.RFC2822.render()
+      end
+    end
+
+    test "rejects a From address containing CRLF" do
+      assert_raise ArgumentError, fn ->
+        Mail.build()
+        |> Mail.put_from({"n", "a@b.com\r\nX-Inj: yes"})
+        |> Mail.Renderers.RFC2822.render()
+      end
+    end
+
+    test "rejects a To address containing a bare CR" do
+      assert_raise ArgumentError, fn ->
+        Mail.Renderers.RFC2822.render_header("to", "a@b.com\rX-Inj: yes")
+      end
+    end
+
+    test "rejects a To address containing a bare LF" do
+      assert_raise ArgumentError, fn ->
+        Mail.Renderers.RFC2822.render_header("to", "a@b.com\nX-Inj: yes")
+      end
+    end
+
+    ["Message-Id", "In-Reply-To", "References", "Resent-Message-Id", "Content-Id"]
+    |> Enum.each(fn header ->
+      test "rejects a #{header} value containing CRLF" do
+        assert_raise ArgumentError, fn ->
+          Mail.Renderers.RFC2822.render_header(unquote(header), "<a@b.com>\r\nX-Inj: yes")
+        end
+      end
+    end)
+
+    test "rejects a Message-Id value containing a bare CR" do
+      assert_raise ArgumentError, fn ->
+        Mail.Renderers.RFC2822.render_header("Message-Id", "<a@b.com>\rX-Inj: yes")
+      end
+    end
+
+    test "rejects a Message-Id value containing a bare LF" do
+      assert_raise ArgumentError, fn ->
+        Mail.Renderers.RFC2822.render_header("Message-Id", "<a@b.com>\nX-Inj: yes")
+      end
+    end
+
+    test "rejects a boundary containing CRLF" do
+      assert_raise ArgumentError, fn ->
+        Mail.build_multipart()
+        |> Mail.put_text("hi")
+        |> Mail.Message.put_boundary("b\"\r\nX-Inj: yes")
+        |> Mail.Renderers.RFC2822.render()
+      end
+    end
+
+    test "rejects a boundary containing a bare CR" do
+      assert_raise ArgumentError, fn ->
+        Mail.Renderers.RFC2822.render_header("content-type", [
+          "multipart/mixed",
+          {"boundary", "bound\rary"}
+        ])
+      end
+    end
+
+    test "rejects a boundary containing a bare LF" do
+      assert_raise ArgumentError, fn ->
+        Mail.Renderers.RFC2822.render_header("content-type", [
+          "multipart/mixed",
+          {"boundary", "bound\nary"}
+        ])
+      end
+    end
+
+    test "rejects a header parameter name containing CRLF" do
+      assert_raise ArgumentError, fn ->
+        Mail.Renderers.RFC2822.render_header("x-p", ["a", {"k\r\nX-Inj", "yes"}])
+      end
+    end
+
+    test "rejects a header parameter name containing a bare CR" do
+      assert_raise ArgumentError, fn ->
+        Mail.Renderers.RFC2822.render_header("x-p", ["a", {"k\rX-Inj", "yes"}])
+      end
+    end
+
+    test "rejects a header parameter name containing a bare LF" do
+      assert_raise ArgumentError, fn ->
+        Mail.Renderers.RFC2822.render_header("x-p", ["a", {"k\nX-Inj", "yes"}])
+      end
+    end
+
+    test "validate_address/1 rejects an address containing CRLF" do
+      assert_raise ArgumentError, fn ->
+        Mail.Renderers.RFC2822.validate_address("a@b.com\r\nX-Inj: yes")
+      end
+    end
+
+    test "validate_address/1 rejects an address containing a bare CR" do
+      assert_raise ArgumentError, fn ->
+        Mail.Renderers.RFC2822.validate_address("a@b.com\rX-Inj: yes")
+      end
+    end
+
+    test "validate_address/1 rejects an address containing a bare LF" do
+      assert_raise ArgumentError, fn ->
+        Mail.Renderers.RFC2822.validate_address("a@b.com\nX-Inj: yes")
+      end
+    end
+
+    test "validate_address/1 rejects an address containing another control character" do
+      assert_raise ArgumentError, fn ->
+        Mail.Renderers.RFC2822.validate_address("user@example.com\t")
+      end
+
+      assert_raise ArgumentError, fn ->
+        Mail.Renderers.RFC2822.validate_address("user@example.com\x7F")
+      end
+    end
+
+    test "validate_address/1 accepts a valid address" do
+      assert Mail.Renderers.RFC2822.validate_address("user@example.com") == "user@example.com"
+    end
+
+    test "subject containing CRLF is encoded and does not inject a header" do
+      header = Mail.Renderers.RFC2822.render_header("subject", "v\r\nX-Inj: yes")
+
+      assert header == "Subject: =?UTF-8?Q?v=0D=0AX-Inj:_yes?="
+      refute String.contains?(header, ["\r", "\n"])
+    end
+
+    test "display name containing CRLF is encoded and does not inject a header" do
+      header = Mail.Renderers.RFC2822.render_header("to", {"n\r\nX-Inj: yes", "a@b.com"})
+
+      assert header == "To: =?UTF-8?Q?n=0D=0AX-Inj:_yes?= <a@b.com>"
+      refute String.contains?(header, ["\r", "\n"])
+    end
+
+    test "attachment filename containing CRLF is encoded and does not inject a header" do
+      header =
+        Mail.Renderers.RFC2822.render_header("content-disposition", [
+          "attachment",
+          {"filename", "f\r\nX-Inj: yes.txt"}
+        ])
+
+      assert header ==
+               "Content-Disposition: attachment; filename==?UTF-8?Q?f=0D=0AX-Inj:_yes.txt?="
+
+      refute String.contains?(header, ["\r", "\n"])
+    end
+  end
 end

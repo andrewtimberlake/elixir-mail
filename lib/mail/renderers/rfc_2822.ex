@@ -30,6 +30,10 @@ defmodule Mail.Renderers.RFC2822 do
                             ~r/[A-Z0-9a-z._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,64}/
                           )
 
+  # RFC 5322 §3.6.8: a field name is printable ASCII, and it cannot contain
+  # the colon that separates the name from the field body.
+  @header_name_regex ~r/\A[\x21-\x39\x3B-\x7E]+\z/
+
   @doc """
   Renders a message according to the RFC2822 spec
   """
@@ -95,12 +99,27 @@ defmodule Mail.Renderers.RFC2822 do
       |> String.split("-")
       |> Enum.map(&String.capitalize(&1))
       |> Enum.join("-")
+      |> validate_header_name()
 
     prefix = key <> ": "
     prefix_len = byte_size(prefix)
     rendered_value = render_header_value(key, value, prefix_len)
 
+    # Folding is the only step allowed to insert CR or LF. A line break
+    # already present here was copied from caller input.
+    if String.contains?(rendered_value, ["\r", "\n"]) do
+      raise ArgumentError, "header #{key} value contains a CR or LF character"
+    end
+
     prefix <> HeaderEncoding.fold(rendered_value, prefix_len)
+  end
+
+  defp validate_header_name(key) do
+    unless key =~ @header_name_regex do
+      raise ArgumentError, "invalid header name #{inspect(key)}"
+    end
+
+    key
   end
 
   defp render_header_value(key, value, prefix_len)
@@ -157,17 +176,27 @@ defmodule Mail.Renderers.RFC2822 do
   def validate_address(nil), do: raise(ArgumentError, message: "Email address cannot be nil")
 
   def validate_address(address) do
-    case Regex.match?(@email_validation_regex, address) do
-      true ->
+    cond do
+      is_binary(address) and control_character?(address) ->
+        raise ArgumentError,
+          message: """
+          The email address #{inspect(address)} is invalid.
+          """
+
+      Regex.match?(@email_validation_regex, address) ->
         address
 
-      false ->
+      true ->
         raise ArgumentError,
           message: """
           The email address `#{address}` is invalid.
           """
     end
   end
+
+  defp control_character?(<<>>), do: false
+  defp control_character?(<<byte, _::binary>>) when byte < 0x20 or byte == 0x7F, do: true
+  defp control_character?(<<_, rest::binary>>), do: control_character?(rest)
 
   defp render_address({name, email}) do
     name = render_display_name(name)
