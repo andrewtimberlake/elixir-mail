@@ -296,6 +296,36 @@ defmodule Mail.Parsers.RFC2822Test do
     end)
   end
 
+  test "to_datetime/1 with ISO 8601 timestamps" do
+    import Mail.Parsers.RFC2822, only: [to_datetime: 1]
+
+    assert to_datetime("2026-06-17T09:30:00Z") == ~U"2026-06-17 09:30:00Z"
+    assert to_datetime(" 2026-06-17T09:30:00+02:00") == ~U"2026-06-17 07:30:00Z"
+  end
+
+  test "to_datetime/1 with European time zone names" do
+    import Mail.Parsers.RFC2822, only: [to_datetime: 1]
+
+    assert to_datetime("17 Jan 2026 09:30:00 WET") == ~U"2026-01-17 09:30:00Z"
+    assert to_datetime("17 Jun 2026 09:30:00 WEST") == ~U"2026-06-17 08:30:00Z"
+    assert to_datetime("17 Jun 2026 09:30:00 BST") == ~U"2026-06-17 08:30:00Z"
+    assert to_datetime("17 Jan 2026 09:30:00 CET") == ~U"2026-01-17 08:30:00Z"
+    assert to_datetime("17 Jun 2026 09:30:00 CEST") == ~U"2026-06-17 07:30:00Z"
+    assert to_datetime("17 Jan 2026 09:30:00 EET") == ~U"2026-01-17 07:30:00Z"
+    assert to_datetime("17 Jun 2026 09:30:00 EEST") == ~U"2026-06-17 06:30:00Z"
+    assert to_datetime("17 Jun 2026 09:30:00 +0200 (CEST)") == ~U"2026-06-17 07:30:00Z"
+  end
+
+  test "keeps an unreadable date as text instead of failing the message" do
+    for date <- ["yesterday", "Wed, 32 Jun 2026 09:30:00 +0200", ""] do
+      message = Mail.Parsers.RFC2822.parse("Date: #{date}\r\nSubject: Hello\r\n\r\nBody")
+
+      assert message.headers["date"] == date
+      assert message.headers["subject"] == "Hello"
+      assert message.body == "Body"
+    end
+  end
+
   test "to_datetime/1 when the timestamp is unsupported" do
     import Mail.Parsers.RFC2822, only: [to_datetime: 1]
 

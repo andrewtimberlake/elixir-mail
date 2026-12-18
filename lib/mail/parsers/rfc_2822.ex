@@ -87,15 +87,19 @@ defmodule Mail.Parsers.RFC2822 do
 
   [RFC2822 3.3 - Date and Time Specification](https://tools.ietf.org/html/rfc2822#section-3.3)
 
-  Also supports obsolete format described in [RFC2822 4.3](https://datatracker.ietf.org/doc/html/rfc2822#section-4.3)
-  and invalid timestamps encountered in the wild. The return value will be either a UTC DateTime, or an error tuple
+  Also supports obsolete format described in [RFC2822 4.3](https://datatracker.ietf.org/doc/html/rfc2822#section-4.3),
+  ISO 8601 timestamps and invalid timestamps encountered in the wild. The return value will be either a UTC DateTime, or an error tuple
   returning the invalid date string.
   """
   @spec to_datetime(binary()) :: DateTime.t() | {:error, binary()}
   def to_datetime(date_string) do
     # Replace multiple spaces (or line breaks) with a single space
     date_string = String.replace(date_string, ~r/\s+/m, " ")
-    parse_datetime(date_string)
+
+    case DateTime.from_iso8601(String.trim(date_string)) do
+      {:ok, datetime, _offset} -> datetime
+      {:error, _reason} -> parse_datetime(date_string)
+    end
   rescue
     _ -> {:error, date_string}
   end
@@ -293,6 +297,12 @@ defmodule Mail.Parsers.RFC2822 do
   defp parse_time_zone("MST"), do: "-0700"
   defp parse_time_zone("PDT"), do: "-0700"
   defp parse_time_zone("PST"), do: "-0800"
+
+  # Europe
+  defp parse_time_zone(zone) when zone in ["WEST", "BST", "CET"], do: "+0100"
+  defp parse_time_zone(zone) when zone in ["CEST", "EET"], do: "+0200"
+  defp parse_time_zone("EEST"), do: "+0300"
+
   # Military A-Z
   defp parse_time_zone(<<_zone_letter::binary-size(1)>>), do: "-0000"
 
@@ -449,8 +459,13 @@ defmodule Mail.Parsers.RFC2822 do
       parse_recipient_value(value)
       |> List.first()
 
-  defp parse_header_value("date", timestamp),
-    do: to_datetime(timestamp)
+  # An unreadable date is kept as text, so it does not fail the whole message
+  defp parse_header_value("date", timestamp) do
+    case to_datetime(timestamp) do
+      {:error, _date_string} -> timestamp
+      datetime -> datetime
+    end
+  end
 
   defp parse_header_value("received", value),
     do: parse_received_value(value)
