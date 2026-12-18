@@ -1,8 +1,8 @@
 defmodule Mail.Mixfile do
   use Mix.Project
 
-  @source_url "https://github.com/DockYard/elixir-mail"
-  @version "0.5.2"
+  @source_url "https://github.com/andrewtimberlake/elixir-mail"
+  @version "0.5.3"
 
   def project do
     [
@@ -27,7 +27,7 @@ defmodule Mail.Mixfile do
 
   def package do
     [
-      maintainers: ["Brian Cardarella", "Andrew Timberlake"],
+      maintainers: ["Andrew Timberlake"],
       licenses: ["MIT"],
       links: %{
         "GitHub" => @source_url,

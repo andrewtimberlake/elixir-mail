@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.5.3 2026-12-18
+* Fixes issues with potential header injection - CVE-2026-150248
+
 ## 0.5.2 2025-12-04
 
 * Ensure address validation is applied to all recipient headers https://github.com/DockYard/elixir-mail/pull/217
