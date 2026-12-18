@@ -1103,6 +1103,32 @@ defmodule Mail.Parsers.RFC2822Test do
     assert message.headers["content-disposition"] == ["inline"]
   end
 
+  test "accepts a header parameter without its closing quote" do
+    message =
+      Mail.Parsers.RFC2822.parse("Content-Type: text/plain; charset=\"utf-8\r\n\r\nBody")
+
+    assert message.headers["content-type"] == ["text/plain", {"charset", "utf-8"}]
+    assert message.body == "Body"
+  end
+
+  test "skips a header line without a colon" do
+    message = Mail.Parsers.RFC2822.parse("No colon here\r\nSubject: Hello\r\n\r\nBody")
+
+    assert message.headers == %{"subject" => "Hello"}
+    assert message.body == "Body"
+  end
+
+  test "keeps the body of a multipart message with only a closing boundary" do
+    message =
+      Mail.Parsers.RFC2822.parse(
+        "Content-Type: multipart/mixed; boundary=foobar\r\n\r\nBody\r\n--foobar--"
+      )
+
+    assert message.parts == []
+    refute message.multipart
+    assert message.body == "Body\r\n--foobar--"
+  end
+
   describe "RFC 2231 parameter continuations" do
     test "parses parameter continuations for long filenames" do
       message =
