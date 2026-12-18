@@ -1240,6 +1240,30 @@ defmodule Mail.Renderers.RFC2822Test do
       assert Mail.Renderers.RFC2822.validate_address("user@example.com") == "user@example.com"
     end
 
+    test "validate_address/1 accepts every atext character in the local part" do
+      for char <- String.graphemes("!#$%&'*+-/=?^_`{|}~") do
+        address = "first#{char}last@example.com"
+        assert Mail.Renderers.RFC2822.validate_address(address) == address
+      end
+    end
+
+    test "validate_address/1 rejects characters that need a quoted local part" do
+      for char <- String.graphemes(~S[()<>,:;@"\ ] <> "[]") do
+        assert_raise ArgumentError, fn ->
+          Mail.Renderers.RFC2822.validate_address("first#{char}last@example.com")
+        end
+      end
+    end
+
+    test "renders an address with an apostrophe" do
+      rendered =
+        Mail.build()
+        |> Mail.put_to({"Pat O'Brien", "pat.o'brien@example.com"})
+        |> Mail.Renderers.RFC2822.render()
+
+      assert rendered =~ "<pat.o'brien@example.com>"
+    end
+
     test "subject containing CRLF is encoded and does not inject a header" do
       header = Mail.Renderers.RFC2822.render_header("subject", "v\r\nX-Inj: yes")
 

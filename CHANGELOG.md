@@ -1,5 +1,9 @@
 # Changelog
 
+## Pending
+
+* Accept all RFC 5322 atext characters in email addresses https://github.com/andrewtimberlake/elixir-mail/pull/235
+
 ## 0.5.3 2026-12-18
 * Fixes issues with potential header injection - CVE-2026-150248
 
