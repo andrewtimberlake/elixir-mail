@@ -105,15 +105,31 @@ defmodule Mail.Renderers.RFC2822.HeaderEncodingTest do
                HeaderEncoding.encode(input)
     end
 
-    test "a single oversized grapheme cluster raises" do
-      # 256 ZWJ-separated emoji combine into one extended grapheme cluster
-      # whose Q-encoded form (4 octets per emoji + 6 for each ZWJ, all
-      # =HH-escaped) easily exceeds the 63-byte payload limit.
-      oversized = Enum.map_join(1..16, "\u200D", fn _ -> "👨" end)
+    test "a multi-code-point grapheme cluster splits across encoded-words" do
+      # RFC 2047 §5.3 requires each encoded-word to encode an integral number
+      # of characters. A character is a code point, not a grapheme cluster.
+      # The family emoji is one grapheme and seven code points, and its
+      # Q-encoded form is 75 octets, which does not fit in one 63-octet payload.
+      family = "👨‍👩‍👧‍👦"
+      encoded = HeaderEncoding.encode(family)
+      words = String.split(encoded, " ")
 
-      assert_raise ArgumentError, ~r/exceeds the RFC 2047 maximum/, fn ->
-        HeaderEncoding.encode(oversized)
+      assert length(words) > 1
+
+      for word <- words do
+        assert byte_size(word) <= 75
+        assert word =~ ~r/\A=\?UTF-8\?Q\?.*\?=\z/
       end
+
+      header = "Subject: " <> encoded <> "\r\n\r\n"
+
+      assert %Mail.Message{headers: %{"subject" => ^family}} =
+               Mail.Parsers.RFC2822.parse(header)
+    end
+
+    test "phrase encoding escapes comma and other specials" do
+      assert HeaderEncoding.encode_phrase("ü,evil@x.com,x") ==
+               "=?UTF-8?Q?=C3=BC=2Cevil=40x=2Ecom=2Cx?="
     end
 
     test "long non-ASCII run produces multiple encoded-words separated by SPACE" do

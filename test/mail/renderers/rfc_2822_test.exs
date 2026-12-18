@@ -1250,8 +1250,32 @@ defmodule Mail.Renderers.RFC2822Test do
     test "display name containing CRLF is encoded and does not inject a header" do
       header = Mail.Renderers.RFC2822.render_header("to", {"n\r\nX-Inj: yes", "a@b.com"})
 
-      assert header == "To: =?UTF-8?Q?n=0D=0AX-Inj:_yes?= <a@b.com>"
+      assert header == "To: =?UTF-8?Q?n=0D=0AX-Inj=3A_yes?= <a@b.com>"
       refute String.contains?(header, ["\r", "\n"])
+    end
+
+    test "a comma in an encoded display name does not add a recipient" do
+      to = {"ü,evil@x.com,x", "a@b.com"}
+      header = Mail.Renderers.RFC2822.render_header("to", to)
+
+      assert header == "To: =?UTF-8?Q?=C3=BC=2Cevil=40x=2Ecom=2Cx?= <a@b.com>"
+      refute header =~ ","
+
+      assert %Mail.Message{headers: %{"to" => [^to]}} =
+               Mail.Parsers.RFC2822.parse(header <> "\r\n\r\n")
+    end
+
+    test "a family emoji subject is encoded and round-trips" do
+      family = "👨‍👩‍👧‍👦"
+
+      rendered =
+        Mail.build()
+        |> Mail.put_subject(family)
+        |> Mail.put_text("hi")
+        |> Mail.render()
+
+      assert %Mail.Message{headers: %{"subject" => ^family}} =
+               Mail.Parsers.RFC2822.parse(rendered)
     end
 
     test "a quote in a display name does not add a recipient" do

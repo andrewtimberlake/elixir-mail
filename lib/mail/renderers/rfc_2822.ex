@@ -233,14 +233,13 @@ defmodule Mail.Renderers.RFC2822 do
 
   defp render_address(email), do: validate_address(email)
 
-  # RFC 2047 §5(2) forbids encoded-words inside quoted-strings, and RFC 5322
-  # allows display names to be either an atom phrase or a quoted-string. We
-  # render display names as either a quoted ASCII string or a bare encoded-
-  # word (no surrounding quotes) so the encoded-word remains a recognizable
-  # token to parsers.
+  # RFC 2047 §5 forbids encoded-words inside quoted-strings, and RFC 5322
+  # allows display names to be either a phrase or a quoted-string. ASCII
+  # names are quoted. Names that need encoding are bare encoded-words, with
+  # phrase encoding so a comma inside the name cannot split the address list.
   defp render_display_name(name) when is_binary(name) do
     if HeaderEncoding.needs_encoding?(name) do
-      HeaderEncoding.encode(name)
+      HeaderEncoding.encode_phrase(name)
     else
       quote_string(name)
     end

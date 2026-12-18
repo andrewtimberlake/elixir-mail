@@ -6,8 +6,9 @@ defmodule Mail.Renderers.RFC2822.HeaderEncoding do
   spec-compliant physical lines:
 
     * Non-ASCII values are encoded as one or more `=?UTF-8?Q?...?=` words,
-      split on grapheme cluster boundaries so a multi-octet character can
-      never span two encoded-words (RFC 2047 §5.3).
+      split on Unicode code point boundaries so a multi-octet character can
+      never span two encoded-words (RFC 2047 §5.3). A grapheme cluster may
+      span encoded-words; a code point may not.
     * Adjacent encoded-words are separated by linear white space so that the
       folding pass can later replace it with `CRLF SPACE` (RFC 2047 §2/§5).
     * Spaces inside an encoded-word are written as `_` (RFC 2047 §4.2) so
@@ -65,10 +66,9 @@ defmodule Mail.Renderers.RFC2822.HeaderEncoding do
   white space mandated between adjacent encoded-words by RFC 2047. The folder
   may later replace that SPACE with `CRLF SPACE`.
 
-  Encoded-words are split on extended grapheme cluster boundaries so a
-  multi-octet character (including ZWJ sequences) is never divided across two
-  words. If a single grapheme's Q-encoded form is larger than will fit in one
-  encoded-word, `ArgumentError` is raised.
+  Encoded-words are split on Unicode code point boundaries so a multi-octet
+  character is never divided across two words (RFC 2047 §5.3). A single code
+  point always fits in one encoded-word.
 
   `first_word_payload` constrains the Q-encoded payload of the first word.
   Use it when the first physical line must accommodate a header-name prefix
@@ -77,12 +77,31 @@ defmodule Mail.Renderers.RFC2822.HeaderEncoding do
   """
   @spec encode(binary(), pos_integer()) :: binary()
   def encode(value, first_word_payload \\ @ew_max_payload) when is_binary(value) do
+    encode_with(value, first_word_payload, :text)
+  end
+
+  @doc """
+  Encodes `value` as RFC 2047 encoded-words for use inside a phrase, such as
+  a display name.
+
+  RFC 2047 §5 restricts a Q-encoded word in a phrase to letters, digits, and
+  `!`, `*`, `+`, `-`, `/`, and `_`. Every other octet is written as `=HH`,
+  including comma, so an address parser cannot split the display name into
+  extra recipients. Pure ASCII values are returned unchanged; callers that
+  need a phrase for ASCII text should quote it instead.
+  """
+  @spec encode_phrase(binary()) :: binary()
+  def encode_phrase(value) when is_binary(value) do
+    encode_with(value, @ew_max_payload, :phrase)
+  end
+
+  defp encode_with(value, first_word_payload, mode) do
     if needs_encoding?(value) do
       first_max = clamp_payload(first_word_payload)
 
       value
-      |> String.graphemes()
-      |> pack_words(first_max, @ew_max_payload, [], <<>>)
+      |> String.codepoints()
+      |> pack_words(first_max, @ew_max_payload, mode, [], <<>>)
       |> wrap_words()
     else
       value
@@ -92,48 +111,53 @@ defmodule Mail.Renderers.RFC2822.HeaderEncoding do
   defp clamp_payload(n) when is_integer(n) and n >= 1, do: min(n, @ew_max_payload)
   defp clamp_payload(_), do: @ew_max_payload
 
-  defp pack_words([], _first, _rest, words, <<>>), do: Enum.reverse(words)
-  defp pack_words([], _first, _rest, words, acc), do: Enum.reverse([acc | words])
+  defp pack_words([], _first, _rest, _mode, words, <<>>), do: Enum.reverse(words)
+  defp pack_words([], _first, _rest, _mode, words, acc), do: Enum.reverse([acc | words])
 
-  defp pack_words([grapheme | rest], first_max, rest_max, words, acc) do
-    encoded = q_encode_grapheme(grapheme)
+  defp pack_words([codepoint | rest], first_max, rest_max, mode, words, acc) do
+    encoded = q_encode_codepoint(codepoint, mode)
     size = byte_size(encoded)
     current_max = if words == [], do: first_max, else: rest_max
 
     cond do
       size > rest_max ->
         raise ArgumentError,
-              "grapheme cluster #{inspect(grapheme)} encodes to #{size} bytes, " <>
+              "code point #{inspect(codepoint)} encodes to #{size} bytes, " <>
                 "which exceeds the RFC 2047 maximum encoded-word payload of " <>
                 "#{rest_max} bytes"
 
       byte_size(acc) + size <= current_max ->
-        pack_words(rest, first_max, rest_max, words, <<acc::binary, encoded::binary>>)
+        pack_words(rest, first_max, rest_max, mode, words, <<acc::binary, encoded::binary>>)
 
       byte_size(acc) == 0 ->
         # `current_max` is tighter than `rest_max`; the first word cannot fit
-        # even a single grapheme. Skip the constrained first word and let
-        # this grapheme become the start of the next (full-sized) word. The
+        # even a single code point. Skip the constrained first word and let
+        # this code point become the start of the next (full-sized) word. The
         # caller's first physical line will overflow by a small amount, which
         # is the documented degraded case for unsplittable atoms.
-        pack_words(rest, rest_max, rest_max, words, encoded)
+        pack_words(rest, rest_max, rest_max, mode, words, encoded)
 
       true ->
-        pack_words(rest, first_max, rest_max, [acc | words], encoded)
+        pack_words(rest, first_max, rest_max, mode, [acc | words], encoded)
     end
   end
 
-  defp q_encode_grapheme(grapheme) when is_binary(grapheme) do
-    for <<byte <- grapheme>>, into: <<>>, do: q_encode_byte(byte)
+  defp q_encode_codepoint(codepoint, mode) when is_binary(codepoint) do
+    for <<byte <- codepoint>>, into: <<>>, do: q_encode_byte(byte, mode)
   end
 
   # RFC 2047 §4.2: SPACE may be represented as "_".
-  defp q_encode_byte(?\s), do: "_"
+  defp q_encode_byte(?\s, _mode), do: "_"
   # RFC 2047 §4.2: "=", "?", and "_" must always be encoded.
-  defp q_encode_byte(b) when b in [?=, ??, ?_], do: encode_hex(b)
-  # Other printable ASCII may be represented verbatim.
-  defp q_encode_byte(b) when b in 0x21..0x7E, do: <<b>>
-  defp q_encode_byte(b), do: encode_hex(b)
+  defp q_encode_byte(b, _mode) when b in [?=, ??, ?_], do: encode_hex(b)
+  # RFC 2047 §5: a Q-encoded word inside a phrase may contain only these
+  # literal characters. Comma, "@", and the other specials are encoded.
+  defp q_encode_byte(b, :phrase) when b in ?a..?z or b in ?A..?Z or b in ?0..?9, do: <<b>>
+  defp q_encode_byte(b, :phrase) when b in [?!, ?*, ?+, ?-, ?/], do: <<b>>
+  defp q_encode_byte(b, :phrase), do: encode_hex(b)
+  # Other printable ASCII may be represented verbatim in unstructured text.
+  defp q_encode_byte(b, :text) when b in 0x21..0x7E, do: <<b>>
+  defp q_encode_byte(b, _mode), do: encode_hex(b)
 
   defp encode_hex(b), do: "=" <> Base.encode16(<<b>>)
 
