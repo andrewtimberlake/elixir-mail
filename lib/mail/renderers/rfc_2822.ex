@@ -14,8 +14,10 @@ defmodule Mail.Renderers.RFC2822 do
 
       Mail.Renderers.RFC2822.render(message)
 
-  The email validation regex defaults to `~r/\w+@\w+\.\w+/`
-  and can be overridden with the following config:
+  An email address must match the validation regex in full. By default, the
+  part before the `@` may contain letters, digits, dots, and the other `atext`
+  characters of RFC 5322 §3.2.3, such as `'` and `&`. The regex can be
+  overridden with the following config:
 
       config :mail, email_regex: custom_regex
   """
@@ -27,7 +29,7 @@ defmodule Mail.Renderers.RFC2822 do
   @email_validation_regex Application.compile_env(
                             :mail,
                             :email_regex,
-                            ~r/[A-Z0-9a-z._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,64}/
+                            ~r/[A-Za-z0-9.!#$%&'*+\/=?^_`{|}~-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,64}/
                           )
 
   # RFC 5322 §3.6.8: a field name is printable ASCII, and it cannot contain
