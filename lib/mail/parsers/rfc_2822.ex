@@ -44,6 +44,8 @@ defmodule Mail.Parsers.RFC2822 do
   ## Options
 
     * `:charset_handler` - A function that takes a charset and binary and returns a binary. Defaults to return the string as is.
+    * `:invalid_date_handler` - A function that is called when the `Date` header cannot be read. It takes `{:error, header_value}`
+      and returns the value for the header, such as a `DateTime` or a string. By default the error is passed on and parsing the message raises.
 
   """
   @spec parse(binary() | nonempty_maybe_improper_list(), keyword()) :: Mail.Message.t()
@@ -399,7 +401,7 @@ defmodule Mail.Parsers.RFC2822 do
   def parse_header(header, opts) do
     [name, body] = String.split(header, ":", parts: 2)
     key = String.downcase(name)
-    value = parse_header_value(key, body)
+    value = key |> parse_header_value(body) |> handle_invalid_date(key, opts)
 
     value =
       case value do
@@ -417,6 +419,13 @@ defmodule Mail.Parsers.RFC2822 do
     decoded = decode_header_value(key, value, opts)
     {key, decoded}
   end
+
+  defp handle_invalid_date({:error, _header_value} = error, "date", opts) do
+    invalid_date_handler = Keyword.get(opts, :invalid_date_handler, fn error -> error end)
+    invalid_date_handler.(error)
+  end
+
+  defp handle_invalid_date(value, _key, _opts), do: value
 
   defp is_params([]), do: true
   defp is_params([{_key, _value} | params]), do: is_params(params)
@@ -459,13 +468,8 @@ defmodule Mail.Parsers.RFC2822 do
       parse_recipient_value(value)
       |> List.first()
 
-  # An unreadable date is kept as text, so it does not fail the whole message
-  defp parse_header_value("date", timestamp) do
-    case to_datetime(timestamp) do
-      {:error, _date_string} -> timestamp
-      datetime -> datetime
-    end
-  end
+  defp parse_header_value("date", timestamp),
+    do: to_datetime(timestamp)
 
   defp parse_header_value("received", value),
     do: parse_received_value(value)
