@@ -296,6 +296,62 @@ defmodule Mail.Parsers.RFC2822Test do
     end)
   end
 
+  test "to_datetime/1 with ISO 8601 timestamps" do
+    import Mail.Parsers.RFC2822, only: [to_datetime: 1]
+
+    assert to_datetime("2026-06-17T09:30:00Z") == ~U"2026-06-17 09:30:00Z"
+    assert to_datetime(" 2026-06-17T09:30:00+02:00") == ~U"2026-06-17 07:30:00Z"
+  end
+
+  test "to_datetime/1 with European time zone names" do
+    import Mail.Parsers.RFC2822, only: [to_datetime: 1]
+
+    assert to_datetime("17 Jan 2026 09:30:00 WET") == ~U"2026-01-17 09:30:00Z"
+    assert to_datetime("17 Jun 2026 09:30:00 WEST") == ~U"2026-06-17 08:30:00Z"
+    assert to_datetime("17 Jun 2026 09:30:00 BST") == ~U"2026-06-17 08:30:00Z"
+    assert to_datetime("17 Jan 2026 09:30:00 CET") == ~U"2026-01-17 08:30:00Z"
+    assert to_datetime("17 Jun 2026 09:30:00 CEST") == ~U"2026-06-17 07:30:00Z"
+    assert to_datetime("17 Jan 2026 09:30:00 EET") == ~U"2026-01-17 07:30:00Z"
+    assert to_datetime("17 Jun 2026 09:30:00 EEST") == ~U"2026-06-17 06:30:00Z"
+    assert to_datetime("17 Jun 2026 09:30:00 +0200 (CEST)") == ~U"2026-06-17 07:30:00Z"
+  end
+
+  describe "a Date header that cannot be read" do
+    @message "Date: yesterday\r\nSubject: Hello\r\n\r\nBody"
+
+    test "raises by default" do
+      assert catch_error(Mail.Parsers.RFC2822.parse(@message))
+    end
+
+    test "is passed to the invalid_date_handler" do
+      for value <- ["unknown", ~U"2026-06-17 09:30:00Z", nil] do
+        handler = fn {:error, "yesterday"} -> value end
+        message = Mail.Parsers.RFC2822.parse(@message, invalid_date_handler: handler)
+
+        assert message.headers["date"] == value
+        assert message.headers["subject"] == "Hello"
+        assert message.body == "Body"
+      end
+    end
+
+    test "lets the invalid_date_handler raise its own error" do
+      handler = fn {:error, value} -> raise ArgumentError, "invalid date: #{value}" end
+
+      assert_raise ArgumentError, "invalid date: yesterday", fn ->
+        Mail.Parsers.RFC2822.parse(@message, invalid_date_handler: handler)
+      end
+    end
+
+    test "does not call the invalid_date_handler for a valid date" do
+      message =
+        Mail.Parsers.RFC2822.parse("Date: 17 Jun 2026 09:30:00 +0200\r\n\r\nBody",
+          invalid_date_handler: fn _error -> flunk("called for a valid date") end
+        )
+
+      assert message.headers["date"] == ~U"2026-06-17 07:30:00Z"
+    end
+  end
+
   test "to_datetime/1 when the timestamp is unsupported" do
     import Mail.Parsers.RFC2822, only: [to_datetime: 1]
 
