@@ -1103,6 +1103,14 @@ defmodule Mail.Parsers.RFC2822Test do
     assert message.headers["content-disposition"] == ["inline"]
   end
 
+  test "accepts a header parameter without its closing quote" do
+    message =
+      Mail.Parsers.RFC2822.parse("Content-Type: text/plain; charset=\"utf-8\r\n\r\nBody")
+
+    assert message.headers["content-type"] == ["text/plain", {"charset", "utf-8"}]
+    assert message.body == "Body"
+  end
+
   describe "RFC 2231 parameter continuations" do
     test "parses parameter continuations for long filenames" do
       message =
