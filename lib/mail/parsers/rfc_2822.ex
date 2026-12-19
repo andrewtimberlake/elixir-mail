@@ -378,9 +378,7 @@ defmodule Mail.Parsers.RFC2822 do
 
   defp parse_headers(message, headers, opts) do
     headers =
-      headers
-      |> Enum.filter(&String.contains?(&1, ":"))
-      |> Enum.reduce(message.headers, fn header, headers ->
+      Enum.reduce(headers, message.headers, fn header, headers ->
         {key, value} = parse_header(header, opts)
         put_header(headers, key, value)
       end)
@@ -735,7 +733,7 @@ defmodule Mail.Parsers.RFC2822 do
 
   defp extract_parts([<<"--" <> rest>> = line | tail], boundary, acc, parts) do
     if rest == boundary <> "--" do
-      extract_parts([], boundary, [], parts && [Enum.reverse(acc) | parts])
+      extract_parts([], boundary, [], [Enum.reverse(acc) | parts])
     else
       extract_parts(tail, boundary, [line | acc], parts)
     end
