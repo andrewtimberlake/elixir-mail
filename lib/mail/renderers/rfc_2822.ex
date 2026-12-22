@@ -29,7 +29,7 @@ defmodule Mail.Renderers.RFC2822 do
   @email_validation_regex Application.compile_env(
                             :mail,
                             :email_regex,
-                            ~r/[A-Za-z0-9.!#$%&'*+\/=?^_`{|}~-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,64}/
+                            ~r/[A-Za-z0-9.!#$%&'*+\/=?^_`{|}~-]+@[A-Za-z0-9.-]+\.(?:xn--[A-Za-z0-9-]{1,59}|[A-Za-z]{2,64})/
                           )
 
   # RFC 5322 §3.6.8: a field name is printable ASCII, and it cannot contain
