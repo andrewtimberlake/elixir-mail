@@ -16,8 +16,9 @@ defmodule Mail.Renderers.RFC2822 do
 
   An email address must match the validation regex in full. By default, the
   part before the `@` may contain letters, digits, dots, and the other `atext`
-  characters of RFC 5322 §3.2.3, such as `'` and `&`. The regex can be
-  overridden with the following config:
+  characters of RFC 5322 §3.2.3, such as `'` and `&`. The domain may contain
+  letters, digits, dots, and hyphens, including punycode labels such as
+  `xn--p1ai`. The regex can be overridden with the following config:
 
       config :mail, email_regex: custom_regex
   """
@@ -29,7 +30,7 @@ defmodule Mail.Renderers.RFC2822 do
   @email_validation_regex Application.compile_env(
                             :mail,
                             :email_regex,
-                            ~r/[A-Za-z0-9.!#$%&'*+\/=?^_`{|}~-]+@[A-Za-z0-9.-]+\.(?:xn--[A-Za-z0-9-]{1,59}|[A-Za-z]{2,64})/
+                            ~r/[A-Za-z0-9.!#$%&'*+\/=?^_`{|}~-]+@[A-Za-z0-9.-]+\.[A-Za-z0-9-]{2,64}/
                           )
 
   # RFC 5322 §3.6.8: a field name is printable ASCII, and it cannot contain

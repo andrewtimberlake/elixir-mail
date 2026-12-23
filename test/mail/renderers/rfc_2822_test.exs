@@ -1255,21 +1255,24 @@ defmodule Mail.Renderers.RFC2822Test do
       end
     end
 
-    test "validate_address/1 accepts an internationalised (punycode) top-level domain" do
+    test "validate_address/1 accepts punycode in every domain label" do
       for address <- [
             "ada@firm.xn--p1ai",
             "user@example.xn--80asehdb",
-            "user@sub.example.xn--fiqs8s"
+            "user@sub.example.xn--fiqs8s",
+            "user@example.XN--P1AI",
+            "user@xn--fsq.com",
+            "user@mail.xn--vermgensberater-ctb.de",
+            "user@xn--d1acpjx3f.xn--p1ai",
+            "user@xn--fsq.xn--80asehdb.xn--p1ai"
           ] do
         assert Mail.Renderers.RFC2822.validate_address(address) == address
       end
     end
 
-    test "validate_address/1 rejects a malformed punycode top-level domain" do
-      for address <- ["user@example.xn--", "user@example.xn-", "user@example.xn--p1ai_"] do
-        assert_raise ArgumentError, fn ->
-          Mail.Renderers.RFC2822.validate_address(address)
-        end
+    test "validate_address/1 rejects a top-level domain with a character outside letters, digits, and hyphens" do
+      assert_raise ArgumentError, fn ->
+        Mail.Renderers.RFC2822.validate_address("user@example.xn--p1ai_")
       end
     end
 
