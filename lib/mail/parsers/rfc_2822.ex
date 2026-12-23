@@ -553,6 +553,10 @@ defmodule Mail.Parsers.RFC2822 do
   defp parse_encoded_word(<<char::utf8, rest::binary>>, opts),
     do: <<char::utf8, parse_encoded_word(rest, opts)::binary>>
 
+  # A decoded RFC 2231 parameter can hold bytes that are not UTF-8
+  defp parse_encoded_word(<<byte, rest::binary>>, opts),
+    do: <<byte, parse_encoded_word(rest, opts)::binary>>
+
   defp parse_structured_header_value(
          string,
          value \\ nil,
@@ -759,6 +763,10 @@ defmodule Mail.Parsers.RFC2822 do
       # Find parameters that are split into multiple parts
       {key, value} when is_binary(value) ->
         case String.split(key, "*", parts: 2) do
+          # An extended parameter in one piece is the same as only an initial encoded part
+          [name, ""] ->
+            if extended_value?(value), do: {{name, "0*"}, value}, else: {key, value}
+
           [key, part] ->
             {{key, part}, value}
 
@@ -805,6 +813,10 @@ defmodule Mail.Parsers.RFC2822 do
     # Reverse the list to maintain the original order
     |> Enum.reverse()
   end
+
+  # charset'language'value, where every % in the value starts a valid escape
+  defp extended_value?(value),
+    do: value =~ ~r/\A[^']*'[^']*'(?:[^%]|%[0-9A-Fa-f]{2})*\z/
 
   defp parse_continuation_part(continuations) do
     {charset, language, value} =
