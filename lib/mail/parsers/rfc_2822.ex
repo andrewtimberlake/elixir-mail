@@ -621,6 +621,9 @@ defmodule Mail.Parsers.RFC2822 do
 
   defp parse_quoted_string(string, acc \\ "")
 
+  # The closing quote is missing
+  defp parse_quoted_string("", acc), do: {acc, ""}
+
   defp parse_quoted_string(<<"\\", char, rest::binary>>, acc),
     do: parse_quoted_string(rest, <<acc::binary, char>>)
 
