@@ -296,6 +296,66 @@ defmodule Mail.Parsers.RFC2822Test do
     end)
   end
 
+  describe "the :datetime_parser option" do
+    @message "Date: 2026-06-17T09:30:00Z\r\nSubject: Hello\r\n\r\nBody"
+
+    test "parses the Date header with the given parser" do
+      parser = fn "2026-06-17T09:30:00Z" -> ~U"2026-06-17 09:30:00Z" end
+      message = Mail.Parsers.RFC2822.parse(@message, datetime_parser: parser)
+
+      assert message.headers["date"] == ~U"2026-06-17 09:30:00Z"
+      assert message.headers["subject"] == "Hello"
+      assert message.body == "Body"
+    end
+
+    test "can return any value for the Date header" do
+      for value <- ["unknown", nil, ~D"2026-06-17"] do
+        message = Mail.Parsers.RFC2822.parse(@message, datetime_parser: fn _ -> value end)
+
+        assert message.headers["date"] == value
+      end
+    end
+
+    test "can fall back to the default parser" do
+      parser = fn value ->
+        case DateTime.from_iso8601(value) do
+          {:ok, datetime, _offset} -> datetime
+          {:error, _reason} -> Mail.Parsers.RFC2822.to_datetime(value)
+        end
+      end
+
+      assert Mail.Parsers.RFC2822.parse(@message, datetime_parser: parser).headers["date"] ==
+               ~U"2026-06-17 09:30:00Z"
+
+      message = "Date: Wed, 17 Jun 2026 09:30:00 +0200\r\n\r\nBody"
+
+      assert Mail.Parsers.RFC2822.parse(message, datetime_parser: parser).headers["date"] ==
+               ~U"2026-06-17 07:30:00Z"
+    end
+
+    test "parses the date in a Received header with the given parser" do
+      message = "Received: from a.example by b.example; 2026-06-17T09:30:00Z\r\n\r\nBody"
+      parser = fn "2026-06-17T09:30:00Z" -> ~U"2026-06-17 09:30:00Z" end
+
+      assert Mail.Parsers.RFC2822.parse(message, datetime_parser: parser).headers["received"] ==
+               [["from a.example by b.example", {"date", ~U"2026-06-17 09:30:00Z"}]]
+    end
+
+    test "is not used for other headers" do
+      parser = fn _value -> flunk("called for a header without a date") end
+      message = Mail.Parsers.RFC2822.parse("Subject: Hello\r\n\r\nBody", datetime_parser: parser)
+
+      assert message.headers["subject"] == "Hello"
+    end
+
+    test "raises like the default parser when the given parser returns an error" do
+      assert catch_error(Mail.Parsers.RFC2822.parse(@message))
+
+      parser = fn value -> {:error, value} end
+      assert catch_error(Mail.Parsers.RFC2822.parse(@message, datetime_parser: parser))
+    end
+  end
+
   test "to_datetime/1 when the timestamp is unsupported" do
     import Mail.Parsers.RFC2822, only: [to_datetime: 1]
 
