@@ -5,6 +5,7 @@
 * Accept all RFC 5322 atext characters in email addresses https://github.com/andrewtimberlake/elixir-mail/pull/235
 * Accept internationalised top-level domains in their punycode form (`user@example.xn--p1ai`), which 0.5.2 accepted and 0.5.3 rejected https://github.com/andrewtimberlake/elixir-mail/pull/238
 * Accept letters, digits, and hyphens in the top-level domain, including uppercase punycode such as `user@example.XN--P1AI`
+* Decode an RFC 2231 extended parameter that is not split into parts, such as `filename*=UTF-8''na%C3%AFve.txt`
 
 ## 0.5.3 2026-12-18
 * Fixes issues with potential header injection - CVE-2026-150248

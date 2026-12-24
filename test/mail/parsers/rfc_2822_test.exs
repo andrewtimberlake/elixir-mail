@@ -1300,6 +1300,58 @@ defmodule Mail.Parsers.RFC2822Test do
                {"title", "This is a value ***fun*** isn't it!"}
              ] = params
     end
+
+    test "parses an extended parameter that is not split (§4)" do
+      message =
+        parse_email("""
+        Subject: RFC 2231 single extended parameter
+        Content-Type: application/pdf
+        Content-Disposition: attachment; filename*=UTF-8''%E2%82%AC%20rates.pdf; size=12
+
+        Content here
+        """)
+
+      assert message.headers["content-disposition"] ==
+               ["attachment", {"filename", "€ rates.pdf"}, {"size", "12"}]
+
+      assert Mail.get_attachments(message) == [{"€ rates.pdf", "Content here"}]
+    end
+
+    test "parses an extended parameter that is not split with non-UTF-8 charset" do
+      email = """
+      Subject: RFC 2231 single extended parameter
+      Content-Type: application/pdf
+      Content-Disposition: attachment; filename*=ISO-8859-1'en'%A3%20rates.pdf
+
+      Content here
+      """
+
+      # Like an encoded word, the bytes are left as they are without a charset handler
+      assert parse_email(email).headers["content-disposition"] ==
+               ["attachment", {"filename", "\xA3 rates.pdf"}]
+
+      charset_handler = fn
+        "ISO-8859-1", string -> :unicode.characters_to_binary(string, :latin1, :utf8)
+        _, string -> string
+      end
+
+      assert parse_email(email, charset_handler: charset_handler).headers["content-disposition"] ==
+               ["attachment", {"filename", "£ rates.pdf"}]
+    end
+
+    test "leaves a malformed extended parameter as it is" do
+      for value <- ["report.pdf", "UTF-8''100%.pdf"] do
+        message =
+          parse_email("""
+          Subject: Malformed extended parameter
+          Content-Disposition: attachment; filename*=#{value}
+
+          Content here
+          """)
+
+        assert message.headers["content-disposition"] == ["attachment", {"filename*", value}]
+      end
+    end
   end
 
   defp parse_email(email, opts \\ []),
