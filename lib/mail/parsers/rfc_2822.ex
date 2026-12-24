@@ -44,6 +44,22 @@ defmodule Mail.Parsers.RFC2822 do
   ## Options
 
     * `:charset_handler` - A function that takes a charset and binary and returns a binary. Defaults to return the string as is.
+    * `:datetime_parser` - A function that takes the date string of the `Date` header, or of a `Received` header,
+      and returns the parsed value, such as a `DateTime`. Defaults to `to_datetime/1`. For the `Date` header,
+      returning `{:error, date_string}` raises, like the default parser does for a date it cannot read.
+
+  ## Examples
+
+  A parser that also reads ISO 8601 dates and falls back to the default parser:
+
+      Mail.Parsers.RFC2822.parse(message,
+        datetime_parser: fn date_string ->
+          case DateTime.from_iso8601(date_string) do
+            {:ok, datetime, _offset} -> datetime
+            {:error, _reason} -> Mail.Parsers.RFC2822.to_datetime(date_string)
+          end
+        end
+      )
 
   """
   @spec parse(binary() | nonempty_maybe_improper_list(), keyword()) :: Mail.Message.t()
@@ -389,7 +405,7 @@ defmodule Mail.Parsers.RFC2822 do
   def parse_header(header, opts) do
     [name, body] = String.split(header, ":", parts: 2)
     key = String.downcase(name)
-    value = parse_header_value(key, body)
+    value = parse_header_value(key, body, opts)
 
     value =
       case value do
@@ -408,6 +424,11 @@ defmodule Mail.Parsers.RFC2822 do
     {key, decoded}
   end
 
+  defp parse_datetime_value(date_string, opts) do
+    datetime_parser = Keyword.get(opts, :datetime_parser, &to_datetime/1)
+    date_string |> String.trim() |> datetime_parser.()
+  end
+
   defp is_params([]), do: true
   defp is_params([{_key, _value} | params]), do: is_params(params)
   defp is_params([_ | _]), do: false
@@ -421,52 +442,52 @@ defmodule Mail.Parsers.RFC2822 do
   defp mark_multipart(message),
     do: Map.put(message, :multipart, multipart?(message.headers))
 
-  defp parse_header_value(key, " " <> value),
-    do: parse_header_value(key, value)
+  defp parse_header_value(key, " " <> value, opts),
+    do: parse_header_value(key, value, opts)
 
-  defp parse_header_value(key, "\r" <> value),
-    do: parse_header_value(key, value)
+  defp parse_header_value(key, "\r" <> value, opts),
+    do: parse_header_value(key, value, opts)
 
-  defp parse_header_value(key, "\n" <> value),
-    do: parse_header_value(key, value)
+  defp parse_header_value(key, "\n" <> value, opts),
+    do: parse_header_value(key, value, opts)
 
-  defp parse_header_value(key, "\t" <> value),
-    do: parse_header_value(key, value)
+  defp parse_header_value(key, "\t" <> value, opts),
+    do: parse_header_value(key, value, opts)
 
-  defp parse_header_value("to", value),
+  defp parse_header_value("to", value, _opts),
     do: parse_recipient_value(value)
 
-  defp parse_header_value("cc", value),
+  defp parse_header_value("cc", value, _opts),
     do: parse_recipient_value(value)
 
-  defp parse_header_value("from", value),
+  defp parse_header_value("from", value, _opts),
     do:
       parse_recipient_value(value)
       |> List.first()
 
-  defp parse_header_value("reply-to", value),
+  defp parse_header_value("reply-to", value, _opts),
     do:
       parse_recipient_value(value)
       |> List.first()
 
-  defp parse_header_value("date", timestamp),
-    do: to_datetime(timestamp)
+  defp parse_header_value("date", timestamp, opts),
+    do: parse_datetime_value(timestamp, opts)
 
-  defp parse_header_value("received", value),
-    do: parse_received_value(value)
+  defp parse_header_value("received", value, opts),
+    do: parse_received_value(value, opts)
 
-  defp parse_header_value("content-type", value) do
+  defp parse_header_value("content-type", value, _opts) do
     case List.wrap(parse_structured_header_value(value)) do
       [<<value::binary>>] -> [value, {"charset", "us-ascii"}]
       [_ | _] = header -> header
     end
   end
 
-  defp parse_header_value("content-disposition", value) do
+  defp parse_header_value("content-disposition", value, _opts) do
     List.wrap(parse_structured_header_value(value))
   end
 
-  defp parse_header_value(_key, value),
+  defp parse_header_value(_key, value, _opts),
     do: value
 
   defp decode_header_value(_key, nil, _opts),
@@ -496,6 +517,8 @@ defmodule Mail.Parsers.RFC2822 do
   end
 
   defp decode_header_value("from", value, _opts), do: value
+
+  defp decode_header_value("date", value, _opts) when not is_tuple(value), do: value
 
   defp decode_header_value("received", value, _opts),
     do: value
@@ -632,7 +655,7 @@ defmodule Mail.Parsers.RFC2822 do
   defp parse_quoted_string(<<char, rest::binary>>, acc),
     do: parse_quoted_string(rest, <<acc::binary, char>>)
 
-  defp parse_received_value(value) do
+  defp parse_received_value(value, opts) do
     case String.split(value, ";") do
       [value, ""] ->
         [value]
@@ -644,7 +667,7 @@ defmodule Mail.Parsers.RFC2822 do
             {date, comment} -> {"#{value} #{comment}", date}
           end
 
-        [value, {"date", to_datetime(remove_excess_whitespace(date))}]
+        [value, {"date", parse_datetime_value(remove_excess_whitespace(date), opts)}]
 
       value ->
         value
