@@ -1226,6 +1226,60 @@ defmodule Mail.Parsers.RFC2822Test do
       assert length(params) == 2
     end
 
+    test "joins parameter continuations that are out of order" do
+      message =
+        parse_email("""
+        Subject: RFC 2231 continuations out of order
+        Content-Type: application/octet-stream
+        Content-Disposition: attachment;
+          filename*2="continued.txt";
+          filename*0="a_long_filename_";
+          filename*1="that_is_";
+
+        File content here
+        """)
+
+      assert message.headers["content-disposition"] ==
+               ["attachment", {"filename", "a_long_filename_that_is_continued.txt"}]
+    end
+
+    test "joins parameter continuations separated by another parameter" do
+      message =
+        parse_email("""
+        Subject: RFC 2231 continuations around another parameter
+        Content-Type: application/octet-stream
+        Content-Disposition: attachment;
+          filename*0="a_long_filename_";
+          size="12345";
+          filename*1="that_is_continued.txt"
+
+        File content here
+        """)
+
+      assert message.headers["content-disposition"] ==
+               [
+                 "attachment",
+                 {"filename", "a_long_filename_that_is_continued.txt"},
+                 {"size", "12345"}
+               ]
+    end
+
+    test "parses an encoded continuation without charset and language" do
+      message =
+        parse_email("""
+        Subject: RFC 2231 encoded continuation without charset
+        Content-Type: application/octet-stream
+        Content-Disposition: attachment;
+          filename*0*=annual%20report;
+          filename*1*=%202026.pdf
+
+        File content here
+        """)
+
+      assert message.headers["content-disposition"] ==
+               ["attachment", {"filename", "annual report 2026.pdf"}]
+    end
+
     test "parses encoded word with language specification (§5)" do
       message =
         parse_email(

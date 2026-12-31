@@ -769,25 +769,41 @@ defmodule Mail.Parsers.RFC2822 do
       kv ->
         kv
     end)
-    # Group the split parameters by key
-    |> Enum.reduce({nil, []}, fn
-      {{key, <<"0", _::binary>> = part}, value}, {_prev_key, acc} ->
-        # The continuations are tagged so they don’t conflict with pre-parsed parameters, like DKIM
-        {key, [{:continuation, key, [{part, value}]} | acc]}
+    # Group the sections of each split parameter by key, wherever they appear
+    |> Enum.reduce({[], %{}}, fn
+      {{key, part}, value} = param, {acc, sections} ->
+        case continuation_index(part) do
+          nil ->
+            {[param | acc], sections}
 
-      {{key, part}, value}, {key, [{:continuation, key, values} | acc]} ->
-        {key, [{:continuation, key, [{part, value} | values]} | acc]}
+          index when is_map_key(sections, key) ->
+            {acc, Map.update!(sections, key, &[{index, part, value} | &1])}
 
-      {key, value}, {_, acc} ->
-        {nil, [{key, value} | acc]}
+          index ->
+            # The continuations are tagged so they don’t conflict with pre-parsed parameters, like DKIM
+            {[{:continuation, key} | acc], Map.put(sections, key, [{index, part, value}])}
+        end
+
+      param, {acc, sections} ->
+        {[param | acc], sections}
     end)
-    # We don’t need the previous key tracking value anymore
-    |> elem(1)
+    |> join_continuation_params(opts)
+  end
+
+  defp join_continuation_params({params, sections}, opts) do
+    params
     # Parse and join the continuations
     |> Enum.map(fn
-      {:continuation, key, values} ->
-        # The values are in reverse order from the above grouping reduction, so we need to reverse them
-        {charset, _language, value} = parse_continuation_part(Enum.reverse(values))
+      {:continuation, key} ->
+        # The sections are numbered and need not appear in order, so join them by number
+        values =
+          sections
+          |> Map.fetch!(key)
+          |> Enum.reverse()
+          |> Enum.sort_by(fn {index, _part, _value} -> index end)
+          |> Enum.map(fn {_index, part, value} -> {part, value} end)
+
+        {charset, _language, value} = parse_continuation_part(values)
 
         converted_value =
           if charset do
@@ -819,6 +835,10 @@ defmodule Mail.Parsers.RFC2822 do
 
               [charset, language, value] ->
                 {charset, language, URI.decode(value)}
+
+              # Without the charset and language there is nothing to strip
+              _ ->
+                {nil, nil, URI.decode(value_part)}
             end
 
           is_binary(continuation) and String.ends_with?(continuation, "*") ->
@@ -831,6 +851,16 @@ defmodule Mail.Parsers.RFC2822 do
 
     {charset, language, value}
   end
+
+  # The section number of a split parameter, such as 1 for filename*1 or filename*1*
+  defp continuation_index(<<digit, _::binary>> = part) when digit in ?0..?9 do
+    case Integer.parse(part) do
+      {index, suffix} when suffix in ["", "*"] -> index
+      _ -> nil
+    end
+  end
+
+  defp continuation_index(_part), do: nil
 
   defp multipart?(headers) do
     content_type = headers["content-type"]
